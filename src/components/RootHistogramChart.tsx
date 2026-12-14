@@ -112,6 +112,7 @@ const RootHistogramChart: React.FC<RootHistogramChartProps> = ({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [logX, setLogX] = useState(defaultLogX);
   const [logY, setLogY] = useState(defaultLogY);
+  const [showTooltip, setShowTooltip] = useState(false);
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => new Set());
   const [hoverX, setHoverX] = useState<number | null>(null);
 
@@ -285,7 +286,7 @@ const RootHistogramChart: React.FC<RootHistogramChartProps> = ({
 
   // Hover lookup: find bin containing hoverX
   const hoverInfo = useMemo(() => {
-    if (compact || hoverX === null) return null;
+    if (compact || !showTooltip || hoverX === null) return null;
     const firstSeriesWithBin = visibleSeries.find(s =>
       s.points.some(p => hoverX >= p.xLow && hoverX <= p.xHigh)
     );
@@ -311,10 +312,10 @@ const RootHistogramChart: React.FC<RootHistogramChartProps> = ({
     });
 
     return { xLow: refPt.xLow, xHigh: refPt.xHigh, xCenter: refPt.xCenter, mainRows, ratioRows };
-  }, [compact, hoverX, visibleSeries, visibleRatioSeries]);
+  }, [compact, showTooltip, hoverX, visibleSeries, visibleRatioSeries]);
 
   const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (compact || !svgRef.current) return;
+    if (compact || !showTooltip || !svgRef.current) return;
     const rect = svgRef.current.getBoundingClientRect();
     const px = ((e.clientX - rect.left) / rect.width) * svgWidth;
     if (px < pad.left || px > pad.left + plotW) {
@@ -497,6 +498,18 @@ const RootHistogramChart: React.FC<RootHistogramChartProps> = ({
                 onChange={e => setLogY(e.target.checked)}
               />
               Log Y
+            </label>
+            <label className="root-chart-toggle">
+              <input
+                type="checkbox"
+                checked={showTooltip}
+                onChange={e => {
+                  const checked = e.target.checked;
+                  setShowTooltip(checked);
+                  if (!checked) setHoverX(null);
+                }}
+              />
+              Bin values
             </label>
             <button type="button" className="nav-tab" onClick={handleDownloadSvg}>
               SVG
