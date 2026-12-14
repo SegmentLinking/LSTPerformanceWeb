@@ -351,12 +351,12 @@ export const CMSS_GROUP_LABELS: Record<string, string> = {
   other: 'Other',
 };
 
-const CMSS_GROUP_ORDER = [
+export const CMSS_GROUP_ORDER = [
   'effandfake', 'dupandfake', 'dist', 'distsim',
   'resolutions', 'residual', 'pvassociation', 'hits', 'other',
 ];
 
-function detectCmssGroup(stem: string): string {
+export function detectCmssGroup(stem: string): string {
   const lower = stem.toLowerCase();
   for (const [prefix] of CMSS_GROUP_PREFIXES) {
     if (lower.startsWith(prefix)) return prefix;

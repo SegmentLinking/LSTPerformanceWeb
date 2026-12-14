@@ -16,9 +16,10 @@ import FlatPdfViewer from './FlatPdfViewer';
 
 interface CmssPlotViewerProps {
   files: DecompressedFile[];
+  modeToggle?: React.ReactNode;
 }
 
-const CmssPlotViewer: React.FC<CmssPlotViewerProps> = ({ files }) => {
+const CmssPlotViewer: React.FC<CmssPlotViewerProps> = ({ files, modeToggle }) => {
   const parsed = useMemo(() => parseCmssFiles(files), [files]);
   const windowWidth = useWindowWidth();
 
@@ -112,6 +113,8 @@ const CmssPlotViewer: React.FC<CmssPlotViewerProps> = ({ files }) => {
   return (
     <div className="plot-viewer">
       <div className="nav-bar">
+        {modeToggle}
+
         {parsed.categories.length > 0 && (
           <div className="nav-group">
             <span className="nav-label">Category:</span>

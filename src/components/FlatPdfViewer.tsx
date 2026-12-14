@@ -41,6 +41,7 @@ const FlatPdfViewer: React.FC<FlatPdfViewerProps> = ({ files }) => {
   const groups = useMemo(() => {
     const map = new Map<string, DecompressedFile[]>();
     for (const f of files) {
+      if (f.kind === 'root' || !f.url) continue;
       const parts = f.name.split('/');
       const dir = parts.length > 1 ? parts.slice(0, -1).join('/') : '/';
       if (!map.has(dir)) map.set(dir, []);

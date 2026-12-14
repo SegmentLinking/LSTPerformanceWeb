@@ -13,6 +13,10 @@ import PlotGrid from './PlotGrid';
 import PlotDetail from './PlotDetail';
 import CmssPlotViewer from './CmssPlotViewer';
 import FlatPdfViewer from './FlatPdfViewer';
+import MtvRootViewer from './MtvRootViewer';
+import CmssRootViewer from './CmssRootViewer';
+import type { ParsedRootArchive } from '../rootPlotData';
+import { parseRootArchive } from '../rootPlotData';
 
 interface PlotViewerProps {
   files: DecompressedFile[];
@@ -20,6 +24,89 @@ interface PlotViewerProps {
 }
 
 const PlotViewer: React.FC<PlotViewerProps> = ({ files, isExtracting }) => {
+  const hasPdfs = useMemo(() => files.some(f => f.kind === 'pdf'), [files]);
+  const hasRoots = useMemo(() => files.some(f => f.kind === 'root'), [files]);
+  const isHybrid = hasPdfs && hasRoots;
+
+  const [renderMode, setRenderMode] = useState<'pdf' | 'root'>('pdf');
+  const [parsedRoot, setParsedRoot] = useState<ParsedRootArchive | null>(null);
+  const [isParsingRoot, setIsParsingRoot] = useState(false);
+  const [rootParseError, setRootParseError] = useState<string | null>(null);
+
+  // Reset render mode & cached ROOT parse whenever the archive changes
+  useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setParsedRoot(null);
+    setRootParseError(null);
+    if (!hasPdfs && hasRoots) {
+      setRenderMode('root');
+    } else if (hasPdfs && hasRoots) {
+      const params = new URLSearchParams(window.location.search);
+      setRenderMode(params.get('mode') === 'root' ? 'root' : 'pdf');
+    } else {
+      setRenderMode('pdf');
+    }
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [files, hasPdfs, hasRoots]);
+
+  // Lazily parse ROOT files only when renderMode === 'root'
+  useEffect(() => {
+    if (renderMode !== 'root' || !hasRoots || parsedRoot !== null) return;
+    let cancelled = false;
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setIsParsingRoot(true);
+    setRootParseError(null);
+    /* eslint-enable react-hooks/set-state-in-effect */
+
+    parseRootArchive(files)
+      .then(result => {
+        if (!cancelled) setParsedRoot(result);
+      })
+      .catch(err => {
+        console.error('Failed to parse ROOT files:', err);
+        if (!cancelled) setRootParseError('Failed to parse ROOT files in this archive.');
+      })
+      .finally(() => {
+        if (!cancelled) setIsParsingRoot(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [renderMode, hasRoots, parsedRoot, files]);
+
+  const handleModeSwitch = (mode: 'pdf' | 'root') => {
+    setRenderMode(mode);
+    const url = new URL(window.location.href);
+    if (mode === 'root' && isHybrid) {
+      url.searchParams.set('mode', 'root');
+    } else {
+      url.searchParams.delete('mode');
+    }
+    window.history.replaceState({}, '', url);
+  };
+
+  const modeToggle = isHybrid ? (
+    <div className="nav-group">
+      <div className="mode-toggle" role="group" aria-label="Viewer mode">
+        <button
+          type="button"
+          className={`mode-toggle-btn ${renderMode === 'pdf' ? 'active' : ''}`}
+          onClick={() => handleModeSwitch('pdf')}
+        >
+          PDF
+        </button>
+        <button
+          type="button"
+          className={`mode-toggle-btn ${renderMode === 'root' ? 'active' : ''}`}
+          onClick={() => handleModeSwitch('root')}
+        >
+          Interactive (ROOT)
+        </button>
+      </div>
+    </div>
+  ) : null;
+
   const parsedFiles = useMemo(() => parseFiles(files), [files]);
   const isMtvRun = parsedFiles.isMtvRun;
 
@@ -85,7 +172,7 @@ const PlotViewer: React.FC<PlotViewerProps> = ({ files, isExtracting }) => {
 
   // Sync nav state → URL
   useEffect(() => {
-    if (!isMtvRun || !datasetName) return;
+    if (renderMode !== 'pdf' || !isMtvRun || !datasetName) return;
     const url = new URL(window.location.href);
     url.searchParams.set('ds', datasetName);
     url.searchParams.set('obj', objectType);
@@ -105,7 +192,7 @@ const PlotViewer: React.FC<PlotViewerProps> = ({ files, isExtracting }) => {
     url.searchParams.delete('cat');
     url.searchParams.delete('grp');
     window.history.replaceState({}, '', url);
-  }, [isMtvRun, datasetName, objectType, metric, selection, charge, detailPlot]);
+  }, [renderMode, isMtvRun, datasetName, objectType, metric, selection, charge, detailPlot]);
 
   function resetNavForDataset(dsName: string) {
     const ds = parsedFiles.datasets.get(dsName);
@@ -184,8 +271,43 @@ const PlotViewer: React.FC<PlotViewerProps> = ({ files, isExtracting }) => {
     return <div className="viewer-placeholder">Select a CI run from the sidebar to view plots.</div>;
   }
 
+  if (renderMode === 'root' && hasRoots) {
+    if (isParsingRoot || parsedRoot === null) {
+      return <div className="viewer-placeholder">Parsing ROOT files…</div>;
+    }
+    if (rootParseError) {
+      return (
+        <div className="plot-viewer">
+          {modeToggle && <div className="nav-bar">{modeToggle}</div>}
+          <div className="error-message">{rootParseError}</div>
+        </div>
+      );
+    }
+    if (parsedRoot.kind === 'mtv') {
+      return (
+        <MtvRootViewer
+          prSample={parsedRoot.prSample}
+          refSample={parsedRoot.refSample}
+          hasComparison={parsedRoot.hasComparison}
+          modeToggle={modeToggle}
+        />
+      );
+    }
+    if (parsedRoot.kind === 'cmssw') {
+      return <CmssRootViewer archive={parsedRoot.cmssw} modeToggle={modeToggle} />;
+    }
+    return (
+      <div className="plot-viewer">
+        {modeToggle && <div className="nav-bar">{modeToggle}</div>}
+        <div className="viewer-placeholder">
+          No supported MTV histograms or TCanvas objects were found in the ROOT files.
+        </div>
+      </div>
+    );
+  }
+
   if (!parsedFiles.isMtvRun) {
-    return <CmssPlotViewer files={files} />;
+    return <CmssPlotViewer files={files} modeToggle={modeToggle} />;
   }
 
   const datasetNames = [...parsedFiles.datasets.keys()];
@@ -214,6 +336,8 @@ const PlotViewer: React.FC<PlotViewerProps> = ({ files, isExtracting }) => {
   return (
     <div className="plot-viewer">
       <div className="nav-bar">
+        {modeToggle}
+
         {datasetNames.length > 1 && (
           <div className="nav-group">
             <span className="nav-label">Dataset:</span>
