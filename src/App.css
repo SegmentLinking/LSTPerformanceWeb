@@ -646,6 +646,11 @@ body, html, #root {
   flex-shrink: 0;
 }
 
+.root-legend-swatch-svg {
+  display: block;
+  flex-shrink: 0;
+}
+
 .root-chart-controls {
   display: flex;
   align-items: center;

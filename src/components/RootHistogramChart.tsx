@@ -6,6 +6,7 @@ export interface RatioSeries {
   label: string;
   color: string;
   points: PlotPoint[];
+  linkedSeriesIds?: string[];
 }
 
 interface RootHistogramChartProps {
@@ -120,8 +121,20 @@ const RootHistogramChart: React.FC<RootHistogramChartProps> = ({
   );
 
   const visibleRatioSeries = useMemo(
-    () => (ratioSeries ?? []).filter(s => !hiddenIds.has(s.id)),
+    () =>
+      (ratioSeries ?? []).filter(rs => {
+        if (hiddenIds.has(rs.id)) return false;
+        if (rs.linkedSeriesIds && rs.linkedSeriesIds.some(id => hiddenIds.has(id))) {
+          return false;
+        }
+        return true;
+      }),
     [ratioSeries, hiddenIds]
+  );
+
+  const hasStyledSeries = useMemo(
+    () => series.some(s => s.dashed || s.hollow),
+    [series]
   );
 
   const hasRatio = !compact && visibleRatioSeries.length > 0;
@@ -282,11 +295,19 @@ const RootHistogramChart: React.FC<RootHistogramChartProps> = ({
 
     const mainRows = visibleSeries.map(s => {
       const pt = s.points.find(p => hoverX >= p.xLow && hoverX <= p.xHigh);
-      return { label: s.label, color: s.color, point: pt };
+      return {
+        id: s.id,
+        label: s.label,
+        color: s.color,
+        dashed: s.dashed,
+        hollow: s.hollow,
+        stepMode: s.stepMode,
+        point: pt,
+      };
     });
     const ratioRows = visibleRatioSeries.map(s => {
       const pt = s.points.find(p => hoverX >= p.xLow && hoverX <= p.xHigh);
-      return { label: s.label, color: s.color, point: pt };
+      return { id: s.id, label: s.label, color: s.color, point: pt };
     });
 
     return { xLow: refPt.xLow, xHigh: refPt.xHigh, xCenter: refPt.xCenter, mainRows, ratioRows };
@@ -312,8 +333,12 @@ const RootHistogramChart: React.FC<RootHistogramChartProps> = ({
   const toggleSeries = (id: string) => {
     setHiddenIds(prev => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else if (next.size < series.length - 1) next.add(id);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        const currentlyVisible = series.filter(s => !next.has(s.id)).length;
+        if (currentlyVisible > 1) next.add(id);
+      }
       return next;
     });
   };
@@ -388,6 +413,53 @@ const RootHistogramChart: React.FC<RootHistogramChartProps> = ({
     return cmds.join(' ');
   };
 
+  const renderLegendSwatch = (s: {
+    color: string;
+    dashed?: boolean;
+    hollow?: boolean;
+    stepMode?: boolean;
+  }) => {
+    if (!hasStyledSeries) {
+      return <span className="root-legend-swatch" style={{ backgroundColor: s.color }} />;
+    }
+    if (s.stepMode) {
+      return (
+        <svg className="root-legend-swatch-svg" width={16} height={10} viewBox="0 0 16 10" aria-hidden="true">
+          <line
+            x1={0}
+            y1={5}
+            x2={16}
+            y2={5}
+            stroke={s.color}
+            strokeWidth={2}
+            strokeDasharray={s.dashed ? '4,2' : undefined}
+          />
+        </svg>
+      );
+    }
+    return (
+      <svg className="root-legend-swatch-svg" width={16} height={10} viewBox="0 0 16 10" aria-hidden="true">
+        <line
+          x1={0}
+          y1={5}
+          x2={16}
+          y2={5}
+          stroke={s.color}
+          strokeWidth={1.5}
+          strokeDasharray={s.dashed ? '3,1.5' : undefined}
+        />
+        <circle
+          cx={8}
+          cy={5}
+          r={3}
+          fill={s.hollow ? '#ffffff' : s.color}
+          stroke={s.hollow ? s.color : undefined}
+          strokeWidth={s.hollow ? 1.6 : undefined}
+        />
+      </svg>
+    );
+  };
+
   return (
     <div className={compact ? 'root-chart-compact' : 'root-chart-wrapper'}>
       {!compact && (
@@ -403,7 +475,7 @@ const RootHistogramChart: React.FC<RootHistogramChartProps> = ({
                   onClick={() => toggleSeries(s.id)}
                   title={isHidden ? 'Click to show series' : 'Click to hide series'}
                 >
-                  <span className="root-legend-swatch" style={{ backgroundColor: s.color }} />
+                  {renderLegendSwatch(s)}
                   {s.label}
                 </button>
               );
@@ -523,6 +595,7 @@ const RootHistogramChart: React.FC<RootHistogramChartProps> = ({
                   fill="none"
                   stroke={s.color}
                   strokeWidth={compact ? 1.3 : 1.8}
+                  strokeDasharray={s.dashed ? (compact ? '3,2' : '5,3') : undefined}
                 />
               ) : (
                 <g key={s.id}>
@@ -535,6 +608,7 @@ const RootHistogramChart: React.FC<RootHistogramChartProps> = ({
                     const cy = mapY(p.y);
                     const yLo = mapY(Math.max(effectiveLogY ? yMin : -Infinity, p.y - p.eyLow));
                     const yHi = mapY(p.y + p.eyHigh);
+                    const dashArray = s.dashed ? (compact ? '2,1.5' : '3,2') : undefined;
                     return (
                       <g key={idx}>
                         <line
@@ -545,6 +619,7 @@ const RootHistogramChart: React.FC<RootHistogramChartProps> = ({
                           stroke={s.color}
                           strokeWidth={compact ? 1 : 1.4}
                           strokeOpacity={0.85}
+                          strokeDasharray={dashArray}
                         />
                         <line
                           x1={cx}
@@ -553,12 +628,15 @@ const RootHistogramChart: React.FC<RootHistogramChartProps> = ({
                           y2={yHi}
                           stroke={s.color}
                           strokeWidth={compact ? 1 : 1.4}
+                          strokeDasharray={dashArray}
                         />
                         <circle
                           cx={cx}
                           cy={cy}
                           r={compact ? 1.8 : 3.2}
-                          fill={s.color}
+                          fill={s.hollow ? '#ffffff' : s.color}
+                          stroke={s.hollow ? s.color : undefined}
+                          strokeWidth={s.hollow ? (compact ? 1.1 : 1.6) : undefined}
                         />
                       </g>
                     );
@@ -796,8 +874,8 @@ const RootHistogramChart: React.FC<RootHistogramChartProps> = ({
               Bin: [{formatTick(hoverInfo.xLow)}, {formatTick(hoverInfo.xHigh)}]
             </div>
             {hoverInfo.mainRows.map(row => (
-              <div key={row.label} className="root-chart-tooltip-row">
-                <span className="root-legend-swatch" style={{ backgroundColor: row.color }} />
+              <div key={row.id} className="root-chart-tooltip-row">
+                {renderLegendSwatch(row)}
                 <span className="root-chart-tooltip-label">{row.label}:</span>
                 <span className="root-chart-tooltip-val">
                   {row.point
@@ -809,7 +887,7 @@ const RootHistogramChart: React.FC<RootHistogramChartProps> = ({
             {hoverInfo.ratioRows.length > 0 && (
               <div className="root-chart-tooltip-divider">
                 {hoverInfo.ratioRows.map(row => (
-                  <div key={row.label} className="root-chart-tooltip-row">
+                  <div key={row.id} className="root-chart-tooltip-row">
                     <span className="root-legend-swatch" style={{ backgroundColor: row.color }} />
                     <span className="root-chart-tooltip-label">{ratioLabel} ({row.label}):</span>
                     <span className="root-chart-tooltip-val">

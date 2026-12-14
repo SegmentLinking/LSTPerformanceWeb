@@ -53,7 +53,9 @@ const MtvRootViewer: React.FC<MtvRootViewerProps> = ({
     hasComparison ? 'comparison' : 'validation'
   );
   const [objectType, setObjectType] = useState<string>(
-    hasComparison ? (prSample.objectTypes[0] ?? 'TC') : 'ALL'
+    hasComparison
+      ? (prSample.objectTypes[0] ?? 'TC')
+      : (prSample.objectTypes.length > 1 ? 'ALL' : (prSample.objectTypes[0] ?? 'TC'))
   );
   const [metric, setMetric] = useState<string>('eff');
   const [selection, setSelection] = useState<string>('base');
@@ -76,7 +78,7 @@ const MtvRootViewer: React.FC<MtvRootViewerProps> = ({
       ? 'ALL'
       : (prSample.objectTypes[0] ?? 'TC');
     const urlObj = params.get('obj') ?? '';
-    const validObjs = resolvedView === 'validation'
+    const validObjs = prSample.objectTypes.length > 1
       ? ['ALL', ...prSample.objectTypes]
       : prSample.objectTypes;
     const resolvedObj = validObjs.includes(urlObj) ? urlObj : defaultObj;
@@ -220,7 +222,133 @@ const MtvRootViewer: React.FC<MtvRootViewerProps> = ({
     };
 
     if (viewMode === 'comparison' && refSample) {
-      const obj = objectType === 'ALL' ? (prSample.objectTypes[0] ?? 'TC') : objectType;
+      if (objectType === 'ALL') {
+        const mainSeries: PlotSeries[] = [];
+        const ratioSeries: RatioSeries[] = [];
+        const numSeries: PlotSeries[] = [];
+        const refDenEntries: { obj: string; color: string; den: NonNullable<ReturnType<typeof getRootMetricHistograms>['den']> }[] = [];
+        const prDenEntries: { obj: string; color: string; den: NonNullable<ReturnType<typeof getRootMetricHistograms>['den']> }[] = [];
+        const refDenSeen = new Set<string>();
+        const prDenSeen = new Set<string>();
+
+        prSample.objectTypes.forEach((obj, idx) => {
+          const color = SERIES_COLORS[idx % SERIES_COLORS.length];
+          const prRes = getRootMetricHistograms(prSample, { objectType: obj, ...queryBase });
+          const refRes = getRootMetricHistograms(refSample, { objectType: obj, ...queryBase });
+
+          if (refRes.points.length > 0) {
+            mainSeries.push({
+              id: `${obj}-ref`,
+              label: `${obj} (Ref)`,
+              color,
+              points: refRes.points,
+              dashed: true,
+              hollow: true,
+            });
+          }
+          if (prRes.points.length > 0) {
+            mainSeries.push({
+              id: `${obj}-pr`,
+              label: `${obj} (PR)`,
+              color,
+              points: prRes.points,
+            });
+          }
+
+          if (prRes.points.length > 0 && refRes.points.length > 0) {
+            const rPts = computeRatioPoints(prRes.points, refRes.points);
+            if (rPts.length > 0) {
+              ratioSeries.push({
+                id: obj,
+                label: obj,
+                color,
+                points: rPts,
+                linkedSeriesIds: [`${obj}-pr`, `${obj}-ref`],
+              });
+            }
+          }
+
+          if (refRes.num) {
+            numSeries.push({
+              id: `${obj}-ref-num`,
+              label: `${obj} (Ref)`,
+              color,
+              points: computeCountPoints(refRes.num),
+              stepMode: true,
+              dashed: true,
+            });
+          }
+          if (prRes.num) {
+            numSeries.push({
+              id: `${obj}-pr-num`,
+              label: `${obj} (PR)`,
+              color,
+              points: computeCountPoints(prRes.num),
+              stepMode: true,
+            });
+          }
+
+          if (refRes.den && !refDenSeen.has(refRes.den.name)) {
+            refDenSeen.add(refRes.den.name);
+            refDenEntries.push({ obj, color, den: refRes.den });
+          }
+          if (prRes.den && !prDenSeen.has(prRes.den.name)) {
+            prDenSeen.add(prRes.den.name);
+            prDenEntries.push({ obj, color, den: prRes.den });
+          }
+        });
+
+        const denSeries: PlotSeries[] = [];
+        const isSharedRefDen = refDenEntries.length === 1 && prSample.objectTypes.length > 1;
+        const isSharedPrDen = prDenEntries.length === 1 && prSample.objectTypes.length > 1;
+
+        if (isSharedRefDen && isSharedPrDen) {
+          denSeries.push({
+            id: `${refDenEntries[0].obj}-ref-den`,
+            label: 'Shared Denom (Ref)',
+            color: refDenEntries[0].color,
+            points: computeCountPoints(refDenEntries[0].den),
+            stepMode: true,
+            dashed: true,
+          });
+          denSeries.push({
+            id: `${prDenEntries[0].obj}-pr-den`,
+            label: 'Shared Denom (PR)',
+            color: prDenEntries[0].color,
+            points: computeCountPoints(prDenEntries[0].den),
+            stepMode: true,
+          });
+        } else {
+          const maxLen = Math.max(refDenEntries.length, prDenEntries.length);
+          for (let i = 0; i < maxLen; i++) {
+            const refEntry = refDenEntries[i];
+            if (refEntry) {
+              denSeries.push({
+                id: `${refEntry.obj}-ref-den`,
+                label: isSharedRefDen ? 'Shared Denom (Ref)' : `${refEntry.obj} (Ref)`,
+                color: refEntry.color,
+                points: computeCountPoints(refEntry.den),
+                stepMode: true,
+                dashed: true,
+              });
+            }
+            const prEntry = prDenEntries[i];
+            if (prEntry) {
+              denSeries.push({
+                id: `${prEntry.obj}-pr-den`,
+                label: isSharedPrDen ? 'Shared Denom (PR)' : `${prEntry.obj} (PR)`,
+                color: prEntry.color,
+                points: computeCountPoints(prEntry.den),
+                stepMode: true,
+              });
+            }
+          }
+        }
+
+        return { mainSeries, ratioSeries, ratioLabel: 'PR / Ref', numSeries, denSeries };
+      }
+
+      const obj = objectType;
       const prRes = getRootMetricHistograms(prSample, { objectType: obj, ...queryBase });
       const refRes = getRootMetricHistograms(refSample, { objectType: obj, ...queryBase });
 
@@ -290,7 +418,7 @@ const MtvRootViewer: React.FC<MtvRootViewerProps> = ({
 
       const ratioSeries: RatioSeries[] =
         ratioPoints.length > 0
-          ? [{ id: 'pr', label: 'PR / Ref', color: SERIES_COLORS[1], points: ratioPoints }]
+          ? [{ id: 'pr', label: 'PR / Ref', color: SERIES_COLORS[1], points: ratioPoints, linkedSeriesIds: ['pr', 'ref'] }]
           : [];
 
       return { mainSeries, ratioSeries, ratioLabel: 'PR / Ref', numSeries, denSeries };
@@ -474,7 +602,7 @@ const MtvRootViewer: React.FC<MtvRootViewerProps> = ({
         <div className="nav-group">
           <span className="nav-label">Object:</span>
           <div className="nav-tabs">
-            {viewMode === 'validation' && prSample.objectTypes.length > 1 && (
+            {prSample.objectTypes.length > 1 && (
               <button
                 className={`nav-tab ${objectType === 'ALL' ? 'active' : ''}`}
                 onClick={() => handleObjectChange('ALL')}

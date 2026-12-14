@@ -95,6 +95,8 @@ export interface PlotSeries {
   color: string;
   points: PlotPoint[];
   stepMode?: boolean;
+  dashed?: boolean;
+  hollow?: boolean;
 }
 
 export interface ParsedRootSample {
