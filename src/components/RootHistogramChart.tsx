@@ -868,8 +868,13 @@ const RootHistogramChart: React.FC<RootHistogramChartProps> = ({
           )}
         </svg>
 
-        {!compact && hoverInfo && (
-          <div className="root-chart-tooltip">
+        {!compact && hoverInfo && (() => {
+          const hoverXCoord = effectiveLogX
+            ? Math.sqrt(Math.max(xMin, hoverInfo.xLow) * hoverInfo.xHigh)
+            : hoverInfo.xCenter;
+          const alignLeft = mapX(hoverXCoord) > pad.left + plotW / 2;
+          return (
+          <div className={`root-chart-tooltip ${alignLeft ? 'align-left' : 'align-right'}`}>
             <div className="root-chart-tooltip-header">
               Bin: [{formatTick(hoverInfo.xLow)}, {formatTick(hoverInfo.xHigh)}]
             </div>
@@ -900,7 +905,8 @@ const RootHistogramChart: React.FC<RootHistogramChartProps> = ({
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
       </div>
     </div>
   );

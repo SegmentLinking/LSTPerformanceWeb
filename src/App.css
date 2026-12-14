@@ -674,16 +674,27 @@ body, html, #root {
 .root-chart-tooltip {
   position: absolute;
   top: 8px;
-  right: 12px;
-  background: rgba(255, 255, 255, 0.96);
+  right: 24px;
+  background: rgba(255, 255, 255, 0.93);
+  backdrop-filter: blur(2px);
   border: 1px solid var(--border-color);
   border-radius: 6px;
-  padding: 8px 10px;
-  font-size: 0.75rem;
+  padding: 6px 9px;
+  font-size: 0.72rem;
   box-shadow: 0 3px 12px rgba(27, 31, 35, 0.12);
   pointer-events: none;
   z-index: 5;
   min-width: 190px;
+}
+
+.root-chart-tooltip.align-left {
+  left: 68px;
+  right: auto;
+}
+
+.root-chart-tooltip.align-right {
+  right: 24px;
+  left: auto;
 }
 
 .root-chart-tooltip-header {
